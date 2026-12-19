@@ -2,6 +2,7 @@
 # Le Worker tourne dans wrangler dev, qui écrit son bundle dans .wrangler/ (ignoré par Git).
 services:
   worker:
+    image: petit-messager-worker
     build:
       context: .
       dockerfile: docker/worker.Dockerfile
@@ -18,6 +19,23 @@ services:
       interval: 2s
       retries: 60
 
+  # Installation neuve (ni famille ni code famille) pour tests/setup_test.php, avec sa propre base.
+  worker-blank:
+    image: petit-messager-worker
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    profiles: ["test"]
+    environment:
+      WORKER_ENV_FILE: /app/docker/worker-blank.env
+    volumes:
+      - .:/app
+      - d1-blank:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 60
+
   # Tests lancés par scripts/test.sh, absents de « docker compose up » : l'API, puis les fichiers servis.
   tests:
     image: php:8.3-cli
@@ -26,13 +44,17 @@ services:
     volumes:
       - .:/app:ro
     command: >-
-      sh -c 'php -l tests/api_test.php && php -l tests/admin_test.php && php -l tests/assets_test.php
+      sh -c 'php -l tests/api_test.php && php -l tests/admin_test.php && php -l tests/setup_test.php && php -l tests/assets_test.php
       && API_URL=http://worker:8787/api/messages.php php tests/api_test.php
       && php tests/admin_test.php
+      && php tests/setup_test.php
       && SITE_URL=http://worker:8787 php tests/assets_test.php'
     depends_on:
       worker:
         condition: service_healthy
+      worker-blank:
+        condition: service_healthy
 
 volumes:
   d1-data:
+  d1-blank:
