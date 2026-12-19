@@ -37,12 +37,12 @@ function check(string $label, bool $condition): void
 }
 
 // Pages et sons servis, pages jamais mises en cache.
-foreach (['/', '/envoyer/', '/ipad/', '/sounds/carillon.wav', '/notification.wav'] as $path) {
+foreach (['/', '/envoyer/', '/ipad/', '/admin/', '/sounds/carillon.wav', '/notification.wav'] as $path) {
     [$status, $headers] = fetchHeaders($path);
     check("$path servi", $status === 200);
     check("$path avec les en-têtes de sécurité", ($headers['x-frame-options'] ?? '') === 'DENY' && ($headers['x-content-type-options'] ?? '') === 'nosniff');
 }
-foreach (['/', '/envoyer/', '/ipad/'] as $path) {
+foreach (['/', '/envoyer/', '/ipad/', '/admin/'] as $path) {
     check("$path jamais mis en cache", strpos(fetchHeaders($path)[1]['cache-control'] ?? '', 'no-store') !== false);
 }
 
