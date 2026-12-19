@@ -72,7 +72,9 @@ export function keyFromLabel(label, takenKeys) {
 //     senders: [{ key?, label, theme, archived?, whatsapp_phone?, whatsapp_apikey?, clear_whatsapp_apikey? }],
 //     quick_messages: [{ body, sound }] }
 // existingSenders : personnes déjà en base (loadFamily). Une personne sans clé est une création.
-// legacy : reprise des anciens secrets, dont les clés sont nouvelles et le téléphone repris tel quel.
+// legacy : reprise des anciens secrets, dont les clés sont nouvelles. Seul est refusé ce que l'ancien code
+// refusait déjà : les limites du backoffice (longueurs, nombres, format du téléphone et de la clé CallMeBot)
+// ne s'appliquent pas, pour qu'une famille en service ne soit jamais bloquée par la mise à jour.
 // Rend { family } prête pour saveFamily, ou { fields: { chemin: message } } avec toutes les erreurs.
 // Dans family.senders, whatsapp_apikey vaut null pour garder la clé enregistrée et '' pour l'effacer.
 export function validateFamilyDocument(doc, existingSenders = [], { legacy = false } = {}) {
@@ -81,7 +83,7 @@ export function validateFamilyDocument(doc, existingSenders = [], { legacy = fal
 
   const child = toText(doc.child).replace(PHP_TRIM, '');
   if (child === '') fields.child = 'Le prénom est obligatoire.';
-  else if (length(child) > MAX_NAME) fields.child = `${MAX_NAME} caractères au plus.`;
+  else if (!legacy && length(child) > MAX_NAME) fields.child = `${MAX_NAME} caractères au plus.`;
 
   const night = isObject(doc.night) ? doc.night : {};
   const nightStart = minutesOfDay(night.start);
@@ -92,7 +94,7 @@ export function validateFamilyDocument(doc, existingSenders = [], { legacy = fal
   const existing = new Map(existingSenders.map((sender) => [sender.key, sender]));
   const items = Array.isArray(doc.senders) ? doc.senders : [];
   if (items.length === 0) fields.senders = 'Ajoutez au moins une personne.';
-  else if (items.length > MAX_SENDERS) fields.senders = `${MAX_SENDERS} personnes au plus.`;
+  else if (!legacy && items.length > MAX_SENDERS) fields.senders = `${MAX_SENDERS} personnes au plus.`;
 
   // Clés fournies d'abord, pour que les clés créées ne les reprennent pas.
   const taken = new Set(existing.keys());
@@ -111,7 +113,7 @@ export function validateFamilyDocument(doc, existingSenders = [], { legacy = fal
     const sender = isObject(item) ? item : {};
     const label = toText(sender.label).replace(PHP_TRIM, '');
     if (label === '') fields[`${path}.label`] = 'Le nom est obligatoire.';
-    else if (length(label) > MAX_NAME) fields[`${path}.label`] = `${MAX_NAME} caractères au plus.`;
+    else if (!legacy && length(label) > MAX_NAME) fields[`${path}.label`] = `${MAX_NAME} caractères au plus.`;
     const theme = toText(sender.theme);
     if (!THEMES.includes(theme)) fields[`${path}.theme`] = 'Couleur inconnue.';
 
@@ -129,7 +131,7 @@ export function validateFamilyDocument(doc, existingSenders = [], { legacy = fal
     let apikey = null;
     if (sender.clear_whatsapp_apikey === true) apikey = '';
     if (apikeyInput !== '') {
-      if (/\s/.test(apikeyInput) || length(apikeyInput) > 64) fields[`${path}.whatsapp_apikey`] = 'Clé CallMeBot incorrecte.';
+      if (!legacy && (/\s/.test(apikeyInput) || length(apikeyInput) > 64)) fields[`${path}.whatsapp_apikey`] = 'Clé CallMeBot incorrecte.';
       apikey = apikeyInput;
     }
     const storedApikey = Boolean(existing.get(key)?.whatsapp_apikey);
@@ -149,7 +151,7 @@ export function validateFamilyDocument(doc, existingSenders = [], { legacy = fal
 
   const quickItems = Array.isArray(doc.quick_messages) ? doc.quick_messages : [];
   if (doc.quick_messages !== undefined && !Array.isArray(doc.quick_messages)) fields.quick_messages = 'Liste attendue.';
-  if (quickItems.length > MAX_QUICK_MESSAGES) fields.quick_messages = `${MAX_QUICK_MESSAGES} messages rapides au plus.`;
+  if (!legacy && quickItems.length > MAX_QUICK_MESSAGES) fields.quick_messages = `${MAX_QUICK_MESSAGES} messages rapides au plus.`;
   const quickMessages = quickItems.map((item, index) => {
     const body = normalizeBody(isObject(item) ? item.body : '');
     const sound = isObject(item) ? toText(item.sound) : '';
