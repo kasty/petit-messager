@@ -133,4 +133,10 @@ jobs:
             echo "The API answers $status instead of 401: check the FAMILY_CODE and FAMILY secrets (see README)." >&2
             exit 1
           fi
-          php tests/assets_test.php
+          # Pages and sounds may also lag a few seconds behind the API: retry before failing.
+          for attempt in $(seq 1 6); do
+            php tests/assets_test.php && exit 0
+            echo "Static assets not all live yet (attempt $attempt of 6), retrying in 10 s." >&2
+            sleep 10
+          done
+          exit 1
