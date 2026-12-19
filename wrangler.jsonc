@@ -11,6 +11,8 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-12-18",
   "workers_dev": true,
+  // Pas d'adresse par version publiée : seule l'adresse du site sert.
+  "preview_urls": false,
   "assets": {
     // Seul ce dossier est servi : le reste du dépôt n'est jamais en ligne.
     "directory": "./public",
