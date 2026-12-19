@@ -1,0 +1,16 @@
+config.php
+# Famille et téléphones WhatsApp envoyés en secrets Wrangler (README)
+family.json
+whatsapp.json
+.DS_Store
+# Jeton de registre npm, propre à chaque poste
+.npmrc
+# Worker Cloudflare : bundle et données locales de wrangler, dépendances npm
+.wrangler/
+node_modules/
+.dev.vars
+# Fichiers de travail locaux
+.ai-scratch/
+.playwright-mcp/
+# Règles et skills locales de Claude Code, propres au poste
+.claude/

@@ -1,0 +1,27 @@
+// Worker Cloudflare : API (src/worker.js) + pages et sons en static assets (public/) + base D1.
+// Secrets, posés avec « wrangler secret put » et jamais écrits ici :
+//   FAMILY_CODE  le code famille demandé par les pages ;
+//   FAMILY       la famille en JSON, sur le modèle de family.example.json ;
+//   WHATSAPP     facultatif, en JSON : { "<clé expéditrice>": { "phone": "+33…", "apikey": "…" } }.
+// L'identifiant de la base D1 (database_id) n'est pas versionné : le déploiement l'ajoute depuis
+// la variable GitHub D1_DATABASE_ID. wrangler dev n'en a pas besoin.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "petit-messager",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-18",
+  "workers_dev": true,
+  "assets": {
+    // Seul ce dossier est servi : le reste du dépôt n'est jamais en ligne.
+    "directory": "./public",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "petit-messager",
+      "migrations_dir": "d1/migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+}

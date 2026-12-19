@@ -1,0 +1,37 @@
+# Environnement de test local : docker compose up, puis http://localhost:8765/
+# Le Worker tourne dans wrangler dev, qui écrit son bundle dans .wrangler/ (ignoré par Git).
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    ports:
+      - "${MESSAGER_PORT:-8765}:8787"
+    environment:
+      WHATSAPP_PHONE: ${WHATSAPP_PHONE:-}
+      WHATSAPP_APIKEY: ${WHATSAPP_APIKEY:-}
+    volumes:
+      - .:/app
+      - d1-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 60
+
+  # Tests lancés par scripts/test.sh, absents de « docker compose up » : l'API, puis les fichiers servis.
+  tests:
+    image: php:8.3-cli
+    profiles: ["test"]
+    working_dir: /app
+    volumes:
+      - .:/app:ro
+    command: >-
+      sh -c 'php -l tests/api_test.php && php -l tests/assets_test.php
+      && API_URL=http://worker:8787/api/messages.php php tests/api_test.php
+      && SITE_URL=http://worker:8787 php tests/assets_test.php'
+    depends_on:
+      worker:
+        condition: service_healthy
+
+volumes:
+  d1-data:

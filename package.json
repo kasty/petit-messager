@@ -1,0 +1,9 @@
+{
+  "name": "petit-messager",
+  "private": true,
+  "description": "Outils du Worker Cloudflare (wrangler) : le site lui-même n'a aucune dépendance.",
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}

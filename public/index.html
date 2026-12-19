@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#6d3f72">
+  <title>Petit Messager</title>
+  <style>
+    *{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17141d}
+    body{background:linear-gradient(150deg,#fffaf3 0%,#f2e8de 56%,#e9ddf3 100%);padding:32px 20px 56px}
+    main{width:100%;max-width:780px;margin:0 auto}.eyebrow{margin:14px 0 8px;color:#725b7c;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:13px}
+    h1{margin:0;font-size:56px;font-size:clamp(42px,8vw,72px);line-height:.98;letter-spacing:-.055em}.intro{max-width:540px;font-size:19px;line-height:1.55;color:#5c5360;margin:22px 0 34px}
+    .grid{display:grid;gap:16px}.card{display:block;border-radius:28px;padding:28px 26px;text-decoration:none;box-shadow:0 18px 50px rgba(28,19,45,.10);border:1px solid rgba(26,23,35,.08)}
+    .card small{display:block;opacity:.68;font-size:14px;font-weight:700;margin-bottom:6px}.card strong{display:block;font-size:27px}.theme-prune{color:#fff;background:#6d3f72}.theme-menthe{color:#152c32;background:#b9e0d2}.theme-corail{color:#5a2318;background:#f6c9b8}.theme-ciel{color:#12324f;background:#bcd8ef}.child{color:#f8f0e8;background:#1a1723}
+    .gate{position:fixed;z-index:20;top:0;right:0;bottom:0;left:0;background:rgba(18,16,25,.82);display:flex;align-items:center;justify-content:center;padding:24px}.gate-card{width:100%;max-width:400px;background:#fffaf3;border-radius:28px;padding:28px;box-shadow:0 24px 90px rgba(0,0,0,.4)}.gate h2{font-size:28px;color:#241d29;margin:0 0 8px}.gate p{color:#675e69;line-height:1.5}.gate input{width:100%;border:1px solid #cfc4d1;border-radius:14px;padding:15px;font:inherit;font-size:18px;margin:8px 0 12px}.gate button{width:100%;border:0;border-radius:14px;padding:15px;background:#5c3762;color:#fff;font:inherit;font-weight:800}.gate-error{min-height:22px;color:#a12c3d;font-weight:700;margin-top:10px}.hidden{display:none!important}
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Notre petit messager</p>
+    <h1 id="title">Petit Messager</h1>
+    <p class="intro">Écrivez depuis votre téléphone ; l’iPad affiche le message en grand.</p>
+    <div class="grid" id="grid"></div>
+  </main>
+  <div class="gate hidden" id="gate"><form class="gate-card" id="gate-form"><h2>Code famille</h2><p>Entre le code choisi lors de l’installation. Il restera mémorisé sur cet appareil.</p><input id="family-code" type="password" autocomplete="current-password" required><button type="submit">Ouvrir</button><div class="gate-error" id="gate-error"></div></form></div>
+  <script>
+  (function(){
+    var api='api/messages.php',storageKey='messager_family_code',title=document.getElementById('title'),grid=document.getElementById('grid'),gate=document.getElementById('gate'),gateForm=document.getElementById('gate-form'),gateInput=document.getElementById('family-code'),gateError=document.getElementById('gate-error');
+    function code(){try{return localStorage.getItem(storageKey)||'';}catch(e){return '';}}
+    // Élision devant une voyelle ou un h : « d’Anna », « de Léo ».
+    function ofName(name){return (/^[aeiouyhàâäéèêëîïôöùûü]/i.test(name)?'d’':'de ')+name;}
+    function showGate(message){gate.className='gate';gateError.textContent=message||'';setTimeout(function(){gateInput.focus();},50);}
+    function card(href,className,small,label){var link=document.createElement('a'),note=document.createElement('small'),strong=document.createElement('strong');link.className='card '+className;link.href=href;note.textContent=small;strong.textContent=label;link.appendChild(note);link.appendChild(strong);grid.appendChild(link);}
+    // Une carte par expéditrice déclarée dans la famille (secret FAMILY), puis celle de l'iPad.
+    function render(family){title.textContent='';title.appendChild(document.createTextNode('Un message'));title.appendChild(document.createElement('br'));title.appendChild(document.createTextNode('pour '+family.child));document.title='Un message pour '+family.child;grid.textContent='';family.senders.forEach(function(sender){card('envoyer/?de='+encodeURIComponent(sender.key),'theme-'+sender.theme,'TÉLÉPHONE','Écrire comme '+sender.label+' →');});card('ipad/','child',('Chambre '+ofName(family.child)).toUpperCase(),'Ouvrir l’écran de l’iPad →');}
+    function load(){return fetch(api+'?config',{cache:'no-store',headers:{'X-Family-Code':code()}}).then(function(r){if(r.status===401){try{localStorage.removeItem(storageKey);}catch(e){}showGate('Ce code n’est pas reconnu.');throw new Error('auth');}return r.json().then(null,function(){return {};}).then(function(data){if(r.ok&&data.family)return data;var err=new Error();err.server=data.error||'';throw err;});}).then(function(data){gate.className='gate hidden';render(data.family);});}
+    gateForm.addEventListener('submit',function(e){e.preventDefault();var value=gateInput.value.replace(/^\s+|\s+$/g,'');if(!value)return;try{localStorage.setItem(storageKey,value);}catch(err){}load().catch(function(err){if(err.message!=='auth')gateError.textContent=err.server||'Impossible de vérifier le code.';});});
+    if(!code())showGate();else load().catch(function(err){if(err.message!=='auth')showGate(err.server||'Impossible de joindre le serveur.');});
+  })();
+  </script>
+</body>
+</html>

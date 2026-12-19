@@ -1,0 +1,16 @@
+# En-têtes des static assets du Worker Cloudflare.
+# Les réponses de l'API posent les leurs dans src/worker.js : ce fichier ne s'y applique pas.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  X-Frame-Options: DENY
+
+# Pages : toujours relues, pour qu'une mise à jour arrive sur l'iPad sans vider son cache.
+/
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+/index.html
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+/envoyer/*
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+/ipad/*
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0

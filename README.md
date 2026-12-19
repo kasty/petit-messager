@@ -1,0 +1,151 @@
+# Petit Messager
+
+Une mini-application familiale : des proches envoient depuis leur téléphone des messages qui s’affichent en grand sur l’iPad d’un enfant, avec un son, et l’enfant peut leur répondre ou leur écrire. La famille (prénom de l’enfant, personnes qui lui écrivent, messages rapides, horaires de nuit) se déclare dans un fichier JSON.
+
+Le site se compose de trois pages sans dépendance ni étape de build (un accueil, une page d’envoi par personne, l’écran de l’iPad) et d’une petite API. Il est hébergé sur [Cloudflare Workers](https://developers.cloudflare.com/workers/), avec une base [D1](https://developers.cloudflare.com/d1/), dans l’offre gratuite. Les pages fonctionnent sur de vieux iPad (testé sur un iPad mini 2 sous iOS 12).
+
+## Prérequis
+
+- un compte Cloudflare, gratuit ;
+- [Node.js](https://nodejs.org/) 22 sur votre ordinateur, pour lancer `npx wrangler` (l’outil de Cloudflare) pendant l’installation ;
+- pour le déploiement automatique : un dépôt GitHub, copie de celui-ci.
+
+L’offre gratuite accepte 100 000 requêtes par jour, remises à zéro à minuit UTC. L’iPad interroge l’API toutes les 3 secondes, soit environ 14 400 requêtes pour 12 heures allumé, et 28 800 s’il ne se met jamais en veille : il reste une large marge. Au-delà de la limite, l’API répond par une erreur jusqu’à minuit UTC ; rien n’est facturé.
+
+## 1. Préparer Cloudflare
+
+Depuis ce dossier :
+
+1. connectez-vous : `npx wrangler login` ;
+2. créez la base : `npx wrangler d1 create petit-messager`, et notez son identifiant (`database_id`) ;
+3. notez l’identifiant de votre compte (`Account ID`), donné par `npx wrangler whoami`.
+
+### Le code famille
+
+Choisissez un code famille long et difficile à deviner, par exemple quatre ou cinq mots : l’adresse du site est publique, seul ce code protège les messages. Ne réutilisez pas un mot de passe personnel. Enregistrez-le avec `npx wrangler secret put FAMILY_CODE` ; Wrangler propose alors de créer le Worker `petit-messager` : acceptez.
+
+### La famille
+
+Copiez `family.example.json` sous un autre nom, par exemple `family.json`, et décrivez la famille :
+
+- `child` : le prénom de l’enfant qui lit les messages sur l’iPad ;
+- `senders` : les personnes qui lui écrivent, chacune sous une clé (minuscules, chiffres, `-` ou `_`, 32 caractères au plus, commençant par une lettre) avec son nom affiché (`label`) et sa couleur (`theme` : `prune`, `menthe`, `corail` ou `ciel` ; une autre valeur donne `prune`). La clé figure dans l’adresse de sa page d’envoi ; ne la changez plus une fois en service, car l’historique et les messages sauvegardés y sont rattachés ;
+- `quick_messages` : les messages proposés en un toucher, chacun avec son son (`doux`, `carillon`, `pop`, `urgent` ou `aucun`) ;
+- `night` : les heures, au format `HH:MM`, entre lesquelles l’iPad peut se mettre en veille (21:00 et 09:00 si la section est absente).
+
+Enregistrez-la avec `npx wrangler secret put FAMILY < family.json`. Recommencez après chaque modification : elle s’applique en quelques secondes, sans redéploiement.
+
+Une clé ou un nom invalide, un prénom vide ou une heure mal écrite rendent toute la configuration inutilisable : les pages affichent alors « Configuration de la famille incorrecte. ».
+
+## 2. Déployer
+
+### Automatiquement, avec GitHub Actions
+
+Le workflow `.github/workflows/deploy.yml` s’exécute à chaque push sur `main`. Il relance les tests et s’arrête s’ils échouent, applique les nouvelles migrations de `d1/migrations/` à la base, publie le Worker, puis vérifie le site publié : l’API doit refuser une requête sans code famille, et seuls les fichiers de `public/` doivent être accessibles.
+
+1. Sur [dash.cloudflare.com](https://dash.cloudflare.com/profile/api-tokens), créez un jeton API à partir du modèle **Modifier Cloudflare Workers**, en vérifiant qu’il donne aussi **D1 : Modifier**, limité à votre compte.
+2. Dans le dépôt GitHub, créez un environnement nommé `production`, limitez-le à la branche `main` (**Deployment branches**), puis ajoutez-y :
+   - le secret `CLOUDFLARE_API_TOKEN` : ce jeton ;
+   - la variable `CLOUDFLARE_ACCOUNT_ID` : l’identifiant du compte ;
+   - la variable `D1_DATABASE_ID` : l’identifiant de la base. Il n’est pas versionné : chaque installation a sa propre base.
+3. Poussez sur `main`, ou lancez le workflow depuis l’onglet **Actions**. Son résumé donne l’adresse du site.
+
+### À la main
+
+Ajoutez `"database_id": "<identifiant de la base>",` sous `"database_name"` dans `wrangler.jsonc`, sans le commiter, puis :
+
+```bash
+npx wrangler d1 migrations apply DB --remote
+npx wrangler deploy
+```
+
+### Les adresses
+
+`npx wrangler deploy` et le workflow donnent l’adresse du site, de la forme `https://petit-messager.<votre-sous-domaine>.workers.dev` :
+
+- accueil : `https://petit-messager.<votre-sous-domaine>.workers.dev/`
+- page d’envoi de chaque personne : `…/envoyer/?de=<clé>`, par exemple `?de=papa` ; l’accueil donne le lien de chacune ;
+- iPad de l’enfant : `…/ipad/`
+
+Un domaine personnel géré par Cloudflare peut s’y ajouter, depuis les paramètres du Worker dans le tableau de bord Cloudflare. Le code famille est mémorisé par adresse : en changeant d’adresse, il faut le ressaisir sur chaque appareil.
+
+## 3. Installer sur les appareils
+
+Ouvrez chaque adresse dans Safari et entrez le code famille. Sur l’iPad, le même bouton autorise le carillon. Ajoutez ensuite la page à l’écran d’accueil.
+
+Avant chaque envoi, la personne choisit **Doux**, **Carillon**, **Pop**, **Urgent** ou **Pas de son**. Le choix préféré reste mémorisé sur son téléphone. Un message rapide ou sauvegardé présélectionne son propre son, modifiable avant l’envoi ; une fois le message parti, le choix préféré revient. L’iPad joue automatiquement le son associé au nouveau message ; son bouton **Tester** rejoue le son du dernier message, ou le carillon si ce message est sans son. Avec **Pas de son**, le bouton **Écouter** disparaît et le message arrive en silence.
+
+Pour attirer davantage l’attention de l’enfant, cochez **Faire clignoter l’écran** avant l’envoi : le fond de l’iPad clignote jusqu’à ce qu’il réponde. La case se décoche après chaque envoi.
+
+L’enfant répond **J’ai compris**, **Oui**, **Non** ou **OK** ; la réponse s’affiche sur le téléphone qui a envoyé le message. Dix secondes après sa réponse, l’iPad revient à « En attente d’un message… ». S’il touche **✏️ Écrire** entre-temps, l’écran d’attente revient dès qu’il ferme la fenêtre.
+
+Le bouton **☆ Sauvegarder ce message** garde le texte et son son dans **Mes messages**, au-dessus des messages rapides. Chaque personne retrouve uniquement ses propres messages, même en changeant de téléphone. Un toucher remplit le message ; la croix le supprime.
+
+Tout en bas, **Historique** liste les messages envoyés par la personne, du plus récent au plus ancien, avec leur son, le clignotement éventuel, la date et l’heure. Ceux auxquels l’enfant a répondu sont sur fond vert, avec sa réponse. Le bouton **Supprimer l’historique** vide toute la liste ; l’iPad continue d’afficher le dernier message. Seuls les 30 derniers messages, toutes personnes confondues, sont conservés.
+
+L’enfant peut aussi écrire : le bouton **✏️ Écrire** de l’iPad ouvre une fenêtre où il choisit d’abord à qui il écrit (un bouton par personne déclarée, celui choisi est coché), puis tape son message, auquel il peut ajouter des smileys, et touche **Envoyer**. Le message s’affiche sur la page d’envoi de la destinataire seulement, sous les messages rapides (les 30 derniers messages de l’enfant, toutes destinataires confondues, sont conservés).
+
+### Recevoir un message WhatsApp quand l’enfant écrit
+
+Les messages WhatsApp passent par [CallMeBot](https://www.callmebot.com/blog/free-api-whatsapp-messages/), un service gratuit réservé à un usage personnel : chaque téléphone reçoit les messages sur son propre numéro, avec sa propre clé. Sur chaque téléphone :
+
+1. enregistrez le numéro du bot, **+34 644 21 78 06**, dans les contacts ;
+2. envoyez-lui sur WhatsApp : `I allow callmebot to send me messages` ;
+3. notez la clé (`APIKEY`) qu’il renvoie ; sans réponse sous deux minutes, réessayez 24 heures plus tard ;
+4. ajoutez le numéro (au format international, par exemple `+33…` sans le 0 initial) et sa clé au secret `WHATSAPP`, sous la même clé que la personne dans `senders`.
+
+Le secret `WHATSAPP` regroupe tous les téléphones, en JSON. Écrivez-le dans un fichier `whatsapp.json`, qui ne doit pas être versionné :
+
+```json
+{
+  "papa": { "phone": "+33612345678", "apikey": "cle-callmebot-de-papa" },
+  "mamie": { "phone": "+33698765432", "apikey": "cle-callmebot-de-mamie" }
+}
+```
+
+puis envoyez-le avec `npx wrangler secret put WHATSAPP < whatsapp.json` et supprimez le fichier.
+
+Chaque message de l’enfant part alors sur WhatsApp, vers la seule destinataire choisie, sous la forme « <prénom de l’enfant> a écrit : … », suivie d’un lien **Répondre** vers la page d’envoi de la destinataire. Sans numéro déclaré pour elle, rien n’est envoyé et les messages restent consultables sur la page d’envoi. CallMeBot est un service tiers non officiel : le texte transite par ses serveurs, et le service peut changer ses conditions ou s’interrompre.
+
+### Garder l’iPad allumé le jour
+
+L’iPad reste allumé hors des horaires `night` de la famille (de 9 h 00 à 21 h 00 par défaut) et se met en veille la nuit. Réglez **Réglages → Luminosité et affichage → Verrouillage automatique** sur **2 minutes**, pas sur **Jamais** : le jour, la page empêche la mise en veille dès qu’on a touché l’écran une fois depuis son ouverture ou depuis le déverrouillage du matin (iOS refuse de lancer seul la vidéo qui la tient éveillée) ; à l’heure du coucher, elle cesse de le faire et l’iPad se verrouille après ce délai. Le matin, déverrouillez l’iPad. L’Accès guidé, d’après ses propres réglages, met l’iPad en veille au bout de 20 minutes même avec son verrouillage désactivé : laissez-le désactivé. Gardez l’iPad branché avec un câble et un chargeur en bon état.
+
+## 4. Base de données
+
+Le schéma est dans `d1/migrations/`. Wrangler enregistre dans la base le nom des migrations appliquées et ne rejoue que les nouvelles. Il ne vérifie pas leur contenu : ne modifiez jamais une migration déjà appliquée, ajoutez-en une nouvelle. Une migration est appliquée avant la publication du nouveau code, pendant que l’ancien tourne encore : elle doit donc être **additive**, et ne supprimer que ce que la version en ligne n’utilise plus.
+
+## Tester en local
+
+Avec Docker installé, lancez depuis ce dossier :
+
+```bash
+scripts/dev.sh
+```
+
+Le script démarre le Worker dans un conteneur (`wrangler dev`, avec une base D1 locale), attend que le site réponde, puis ouvre `http://localhost:8765/envoyer/?de=papa` et `http://localhost:8765/ipad/` dans le navigateur. Le code famille est `test` et la famille fictive (Léo, Papa et Mamie) est déclarée dans `docker/worker.env`. Les fichiers du dépôt sont lus directement : une modification est visible après un simple rechargement de la page.
+
+Si le port 8765 est déjà pris, choisissez-en un autre : `MESSAGER_PORT=9000 scripts/dev.sh`.
+
+Pour tester l’envoi WhatsApp, passez votre numéro et votre clé CallMeBot : `WHATSAPP_PHONE=+33612345678 WHATSAPP_APIKEY=votre-cle scripts/dev.sh`. Ce numéro reçoit alors les messages adressés à Papa comme à Mamie.
+
+- arrêter : `docker compose down`
+- repartir d’une base vide, par exemple après une modification de `d1/migrations/` : `docker compose down -v`, puis relancer
+
+## Tests automatiques
+
+```bash
+scripts/test.sh
+```
+
+Le script appelle l’API (`tests/api_test.php`) sur une base neuve, puis vérifie que le site ne sert que les pages et les sons de `public/` (`tests/assets_test.php`). Il tourne dans un projet Docker distinct : les données de `scripts/dev.sh` ne sont pas touchées, et aucun WhatsApp ne part. Il utilise le port 8766, modifiable avec `MESSAGER_TEST_PORT`.
+
+Le workflow GitHub Actions `Tests` lance ce script sur chaque pull request et chaque push sur `main`. Pour bloquer un merge tant qu’il n’est pas vert, exigez le check `api` du workflow `Tests` dans la protection de la branche `main` ; dans tous les cas, le déploiement relance ces tests et ne part pas en production s’ils échouent.
+
+## Vérification rapide
+
+Envoyez un message depuis une page d’envoi. Il doit apparaître sur l’iPad en moins de trois secondes. Touchez **J’ai compris** : le téléphone doit afficher la confirmation quelques secondes plus tard.
+
+## Licence
+
+[MIT](LICENSE). L’écran de l’iPad intègre [NoSleep.js](https://github.com/richtr/NoSleep.js) 0.12.0, de Rich Tibbett, lui aussi sous licence MIT.
