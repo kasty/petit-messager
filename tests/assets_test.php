@@ -49,7 +49,7 @@ foreach (['/', '/envoyer/', '/ipad/', '/admin/'] as $path) {
 // Tout le reste du dépôt est invisible, en particulier ce qui décrit la configuration.
 $hidden = [
     '/wrangler.jsonc', '/package.json', '/src/worker.js', '/d1/migrations/0001_initial.sql',
-    '/docker/worker.env', '/family.example.json', '/README.md', '/CLAUDE.md', '/public/index.html',
+    '/docker/worker.env', '/docker/worker-blank.env', '/README.md', '/CLAUDE.md', '/public/index.html',
     '/api/messages.php.bak', '/tests/api_test.php', '/scripts/test.sh', '/_headers',
     '/.git/config', '/.github/workflows/deploy.yml', '/.wrangler/',
 ];
