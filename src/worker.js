@@ -4,24 +4,13 @@
 // sans passer par ce code (voir wrangler.jsonc).
 
 import {
-  SOUNDS, toText, normalizeBody, isObject, parseJson, loadFamily, importFromSecrets, checkFamilyCode,
+  SOUNDS, toText, normalizeBody, isObject, parseJson, loadOrImportFamily, checkFamilyCode,
 } from './family.js';
+import { respond, query } from './http.js';
+import { handleAdmin } from './admin.js';
 
 const REPLIES = ['compris', 'oui', 'non', 'ok'];
 const KEPT_MESSAGES = 30;
-
-const API_HEADERS = {
-  'Content-Type': 'application/json; charset=utf-8',
-  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-  Pragma: 'no-cache',
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'same-origin',
-  'X-Frame-Options': 'DENY',
-};
-
-function respond(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { ...API_HEADERS, ...extraHeaders } });
-}
 
 // empty() de PHP, pour le champ flash.
 function isEmpty(value) {
@@ -35,17 +24,6 @@ function positiveId(value) {
   if (typeof value !== 'string' || !/^[ \t\n\r\v]*\+?\d+[ \t\n\r\v]*$/.test(value)) return null;
   const id = Number(value.trim());
   return Number.isSafeInteger(id) && id >= 1 ? id : null;
-}
-
-// Comparaison à temps constant du code famille, comme hash_equals. Les empreintes SHA-256 ont
-// une taille fixe, exigée par timingSafeEqual : la longueur du code ne fuit pas non plus.
-async function sameSecret(expected, provided) {
-  const encoder = new TextEncoder();
-  const [a, b] = await Promise.all([
-    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
-    crypto.subtle.digest('SHA-256', encoder.encode(provided)),
-  ]);
-  return crypto.subtle.timingSafeEqual(a, b);
 }
 
 // Envoie le message de l'enfant par WhatsApp (CallMeBot) au téléphone de sa destinataire, déclaré
@@ -74,24 +52,13 @@ async function notifyPhone(origin, child, sender, body) {
   }
 }
 
-// Exécute une requête D1 ; une erreur est journalisée et devient une réponse 500 au message donné.
-async function query(label, errorMessage, run) {
-  try {
-    return { value: await run() };
-  } catch (error) {
-    console.error('Messager ' + label + ': ' + error.message);
-    return { error: respond({ error: errorMessage }, 500) };
-  }
-}
-
 async function handleApi(request, env, ctx) {
   if (!env.DB) {
     return respond({ error: 'Configuration incorrecte.' }, 503);
   }
   const db = env.DB;
   // Sans famille en base, les anciens secrets FAMILY, WHATSAPP et FAMILY_CODE sont repris une fois.
-  const loaded = await query('family read', 'Impossible de lire la famille.', async () =>
-    (await loadFamily(db)) || (await importFromSecrets(db, env), await loadFamily(db)));
+  const loaded = await query('family read', 'Impossible de lire la famille.', () => loadOrImportFamily(db, env));
   if (loaded.error) return loaded.error;
   const family = loaded.value;
   if (family === null) {
@@ -250,6 +217,9 @@ export default {
     // Seul /api/* atteint ce code (run_worker_first) ; le reste est servi par les static assets.
     if (new URL(request.url).pathname === '/api/messages.php') {
       return handleApi(request, env, ctx);
+    }
+    if (new URL(request.url).pathname === '/api/admin') {
+      return handleAdmin(request, env);
     }
     return respond({ error: 'Introuvable.' }, 404);
   },

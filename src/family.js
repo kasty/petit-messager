@@ -247,6 +247,14 @@ export async function importFromSecrets(db, env) {
   await saveFamily(db, result.family, { onlyIfEmpty: true, familyCode: env.FAMILY_CODE || '' });
 }
 
+// Famille en base ; sans elle, reprise unique des anciens secrets puis nouvelle lecture.
+export async function loadOrImportFamily(db, env) {
+  const family = await loadFamily(db);
+  if (family !== null) return family;
+  await importFromSecrets(db, env);
+  return loadFamily(db);
+}
+
 async function sha256(text) {
   return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 }
