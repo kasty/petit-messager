@@ -1,6 +1,6 @@
 # Petit Messager
 
-Une mini-application familiale : des proches envoient depuis leur téléphone des messages qui s’affichent en grand sur l’iPad d’un enfant, avec un son, et l’enfant peut leur répondre ou leur écrire. La famille (prénom de l’enfant, personnes qui lui écrivent, messages rapides, horaires de nuit) se déclare dans un fichier JSON.
+Une mini-application familiale : des proches envoient depuis leur téléphone des messages qui s’affichent en grand sur l’iPad d’un enfant, avec un son, et l’enfant peut leur répondre ou leur écrire. La famille (prénom de l’enfant, personnes qui lui écrivent, messages rapides, horaires de nuit) se règle depuis une page d’administration du site.
 
 Le site se compose de trois pages sans dépendance ni étape de build (un accueil, une page d’envoi par personne, l’écran de l’iPad) et d’une petite API. Il est hébergé sur [Cloudflare Workers](https://developers.cloudflare.com/workers/), avec une base [D1](https://developers.cloudflare.com/d1/), dans l’offre gratuite. Les pages fonctionnent sur de vieux iPad (testé sur un iPad mini 2 sous iOS 12).
 
@@ -20,28 +20,17 @@ Depuis ce dossier :
 2. créez la base : `npx wrangler d1 create petit-messager`, et notez son identifiant (`database_id`) ;
 3. notez l’identifiant de votre compte (`Account ID`), donné par `npx wrangler whoami`.
 
-### Le code famille
+### Le code administrateur
 
-Choisissez un code famille long et difficile à deviner, par exemple quatre ou cinq mots : l’adresse du site est publique, seul ce code protège les messages. Ne réutilisez pas un mot de passe personnel. Enregistrez-le avec `npx wrangler secret put FAMILY_CODE` ; Wrangler propose alors de créer le Worker `petit-messager` : acceptez.
+Choisissez un code administrateur long et difficile à deviner, par exemple quatre ou cinq mots, que vous serez seul à connaître : l’adresse du site est publique, et ce code ouvre la page d’administration. Ne réutilisez pas un mot de passe personnel. Enregistrez-le avec `npx wrangler secret put ADMIN_CODE` ; Wrangler propose alors de créer le Worker `petit-messager` : acceptez.
 
-### La famille
-
-Copiez `family.example.json` sous un autre nom, par exemple `family.json`, et décrivez la famille :
-
-- `child` : le prénom de l’enfant qui lit les messages sur l’iPad ;
-- `senders` : les personnes qui lui écrivent, chacune sous une clé (minuscules, chiffres, `-` ou `_`, 32 caractères au plus, commençant par une lettre) avec son nom affiché (`label`) et sa couleur (`theme` : `prune`, `menthe`, `corail` ou `ciel` ; une autre valeur donne `prune`). La clé figure dans l’adresse de sa page d’envoi ; ne la changez plus une fois en service, car l’historique et les messages sauvegardés y sont rattachés ;
-- `quick_messages` : les messages proposés en un toucher, chacun avec son son (`doux`, `carillon`, `pop`, `urgent` ou `aucun`) ;
-- `night` : les heures, au format `HH:MM`, entre lesquelles l’iPad peut se mettre en veille (21:00 et 09:00 si la section est absente).
-
-Enregistrez-la avec `npx wrangler secret put FAMILY < family.json`. Recommencez après chaque modification : elle s’applique en quelques secondes, sans redéploiement.
-
-Une clé ou un nom invalide, un prénom vide ou une heure mal écrite rendent toute la configuration inutilisable : les pages affichent alors « Configuration de la famille incorrecte. ».
+La famille elle-même (prénom de l’enfant, personnes qui lui écrivent, messages rapides, horaires de nuit) et le code famille se règlent ensuite depuis le site, sur la page d’administration : voir « 3. Installer sur les appareils ».
 
 ## 2. Déployer
 
 ### Automatiquement, avec GitHub Actions
 
-Le workflow `.github/workflows/deploy.yml` s’exécute à chaque push sur `main`. Il relance les tests et s’arrête s’ils échouent, applique les nouvelles migrations de `d1/migrations/` à la base, publie le Worker, puis vérifie le site publié : l’API doit refuser une requête sans code famille, et seuls les fichiers de `public/` doivent être accessibles.
+Le workflow `.github/workflows/deploy.yml` s’exécute à chaque push sur `main`. Il relance les tests et s’arrête s’ils échouent, applique les nouvelles migrations de `d1/migrations/` à la base, publie le Worker, puis vérifie le site publié : l’API et la page d’administration doivent refuser une requête sans code, et seuls les fichiers de `public/` doivent être accessibles. Au premier déploiement, une famille pas encore enregistrée dans `/admin/` ou un secret `ADMIN_CODE` manquant donnent un simple avertissement dans le résumé du workflow.
 
 1. Sur [dash.cloudflare.com](https://dash.cloudflare.com/profile/api-tokens), créez un jeton API à partir du modèle **Modifier Cloudflare Workers**, en vérifiant qu’il donne aussi **D1 : Modifier**, limité à votre compte.
 2. Dans le dépôt GitHub, créez un environnement nommé `production`, limitez-le à la branche `main` (**Deployment branches**), puis ajoutez-y :
@@ -71,6 +60,21 @@ Un domaine personnel géré par Cloudflare peut s’y ajouter, depuis les param�
 
 ## 3. Installer sur les appareils
 
+### La famille
+
+Ouvrez `…/admin/` (lien **Administration** en bas de l’accueil) et entrez le code administrateur. Tant que la famille n’est pas enregistrée et que le code famille n’est pas choisi, les autres pages restent fermées. Sur cette page :
+
+- **Enfant** : le prénom affiché sur l’iPad ;
+- **Personnes qui écrivent** : un nom affiché et une couleur par personne, et si besoin son téléphone WhatsApp (voir plus bas). À l’enregistrement, chaque nouvelle personne reçoit une clé tirée de son nom (« Tata Élodie » → `tata-elodie`), qui forme l’adresse de sa page d’envoi, `…/envoyer/?de=tata-elodie`, à lui transmettre avec le bouton **Copier**. Cette clé ne change plus, même si le nom change : l’historique et les messages sauvegardés y sont rattachés ;
+- **Archiver** retire une personne des pages, et l’empêche d’écrire ou de recevoir les messages de l’enfant, sans rien effacer ; **Restaurer** la rétablit telle quelle ;
+- **Messages rapides** : les messages proposés en un toucher, chacun avec son son ;
+- **Nuit** : les heures entre lesquelles l’iPad peut se mettre en veille ;
+- **Code famille** : le code que tous les appareils demandent (12 caractères au moins, par exemple quatre ou cinq mots). Le changer oblige chaque appareil à saisir le nouveau.
+
+Une modification s’applique dès l’enregistrement, sans redéploiement. L’iPad, lui, ne relit la famille qu’à l’ouverture de sa page : après avoir ajouté, renommé ou archivé une personne, ou changé les horaires de nuit, fermez puis rouvrez la page de l’iPad (ou balayez l’app vers le haut si elle est sur l’écran d’accueil). Un champ incorrect est signalé sous le champ, et rien n’est enregistré tant qu’il reste une erreur.
+
+### Les appareils
+
 Ouvrez chaque adresse dans Safari et entrez le code famille. Sur l’iPad, le même bouton autorise le carillon. Ajoutez ensuite la page à l’écran d’accueil.
 
 Avant chaque envoi, la personne choisit **Doux**, **Carillon**, **Pop**, **Urgent** ou **Pas de son**. Le choix préféré reste mémorisé sur son téléphone. Un message rapide ou sauvegardé présélectionne son propre son, modifiable avant l’envoi ; une fois le message parti, le choix préféré revient. L’iPad joue automatiquement le son associé au nouveau message ; son bouton **Tester** rejoue le son du dernier message, ou le carillon si ce message est sans son. Avec **Pas de son**, le bouton **Écouter** disparaît et le message arrive en silence.
@@ -92,24 +96,23 @@ Les messages WhatsApp passent par [CallMeBot](https://www.callmebot.com/blog/fre
 1. enregistrez le numéro du bot, **+34 644 21 78 06**, dans les contacts ;
 2. envoyez-lui sur WhatsApp : `I allow callmebot to send me messages` ;
 3. notez la clé (`APIKEY`) qu’il renvoie ; sans réponse sous deux minutes, réessayez 24 heures plus tard ;
-4. ajoutez le numéro (au format international, par exemple `+33…` sans le 0 initial) et sa clé au secret `WHATSAPP`, sous la même clé que la personne dans `senders`.
+4. dans la page d’administration, saisissez pour cette personne le numéro (au format international, par exemple `+33612345678`, sans le 0 initial) et la clé, puis enregistrez.
 
-Le secret `WHATSAPP` regroupe tous les téléphones, en JSON. Écrivez-le dans un fichier `whatsapp.json`, qui ne doit pas être versionné :
-
-```json
-{
-  "papa": { "phone": "+33612345678", "apikey": "cle-callmebot-de-papa" },
-  "mamie": { "phone": "+33698765432", "apikey": "cle-callmebot-de-mamie" }
-}
-```
-
-puis envoyez-le avec `npx wrangler secret put WHATSAPP < whatsapp.json` et supprimez le fichier.
+La clé n’est plus jamais réaffichée : la page indique seulement « clé enregistrée ». Pour la remplacer, saisissez la nouvelle ; pour arrêter les messages WhatsApp, videz le numéro et touchez **Effacer la clé**.
 
 Chaque message de l’enfant part alors sur WhatsApp, vers la seule destinataire choisie, sous la forme « <prénom de l’enfant> a écrit : … », suivie d’un lien **Répondre** vers la page d’envoi de la destinataire. Sans numéro déclaré pour elle, rien n’est envoyé et les messages restent consultables sur la page d’envoi. CallMeBot est un service tiers non officiel : le texte transite par ses serveurs, et le service peut changer ses conditions ou s’interrompre.
 
 ### Garder l’iPad allumé le jour
 
 L’iPad reste allumé hors des horaires `night` de la famille (de 9 h 00 à 21 h 00 par défaut) et se met en veille la nuit. Réglez **Réglages → Luminosité et affichage → Verrouillage automatique** sur **2 minutes**, pas sur **Jamais** : le jour, la page empêche la mise en veille dès qu’on a touché l’écran une fois depuis son ouverture ou depuis le déverrouillage du matin (iOS refuse de lancer seul la vidéo qui la tient éveillée) ; à l’heure du coucher, elle cesse de le faire et l’iPad se verrouille après ce délai. Le matin, déverrouillez l’iPad. L’Accès guidé, d’après ses propres réglages, met l’iPad en veille au bout de 20 minutes même avec son verrouillage désactivé : laissez-le désactivé. Gardez l’iPad branché avec un câble et un chargeur en bon état.
+
+### Mettre à jour une installation qui utilisait le secret FAMILY
+
+Avant la page d’administration, la famille, les téléphones WhatsApp et le code famille étaient les secrets `FAMILY`, `WHATSAPP` et `FAMILY_CODE`. Au premier démarrage de la nouvelle version, le Worker les reprend une seule fois en base : les appareils continuent de fonctionner avec le même code. Ensuite :
+
+1. enregistrez le code administrateur : `npx wrangler secret put ADMIN_CODE` ;
+2. ouvrez `…/admin/` et vérifiez la famille reprise, téléphones WhatsApp compris ;
+3. supprimez les anciens secrets, désormais ignorés : `npx wrangler secret delete FAMILY`, puis `WHATSAPP` et `FAMILY_CODE`.
 
 ## 4. Base de données
 
@@ -123,7 +126,7 @@ Avec Docker installé, lancez depuis ce dossier :
 scripts/dev.sh
 ```
 
-Le script démarre le Worker dans un conteneur (`wrangler dev`, avec une base D1 locale), attend que le site réponde, puis ouvre `http://localhost:8765/envoyer/?de=papa` et `http://localhost:8765/ipad/` dans le navigateur. Le code famille est `test` et la famille fictive (Léo, Papa et Mamie) est déclarée dans `docker/worker.env`. Les fichiers du dépôt sont lus directement : une modification est visible après un simple rechargement de la page.
+Le script démarre le Worker dans un conteneur (`wrangler dev`, avec une base D1 locale), attend que le site réponde, puis ouvre `http://localhost:8765/envoyer/?de=papa` et `http://localhost:8765/ipad/` dans le navigateur. Le code famille est `test`, le code administrateur `admin-test`, et la famille fictive (Léo, Papa et Mamie) est reprise au premier démarrage depuis `docker/worker.env`. Les fichiers du dépôt sont lus directement : une modification est visible après un simple rechargement de la page.
 
 Si le port 8765 est déjà pris, choisissez-en un autre : `MESSAGER_PORT=9000 scripts/dev.sh`.
 
@@ -138,7 +141,7 @@ Pour tester l’envoi WhatsApp, passez votre numéro et votre clé CallMeBot : `
 scripts/test.sh
 ```
 
-Le script appelle l’API (`tests/api_test.php`) sur une base neuve, puis vérifie que le site ne sert que les pages et les sons de `public/` (`tests/assets_test.php`). Il tourne dans un projet Docker distinct : les données de `scripts/dev.sh` ne sont pas touchées, et aucun WhatsApp ne part. Il utilise le port 8766, modifiable avec `MESSAGER_TEST_PORT`.
+Le script appelle l’API (`tests/api_test.php`) et l’API d’administration (`tests/admin_test.php`) sur une base neuve, rejoue une installation neuve configurée depuis l’administration (`tests/setup_test.php`, sur un second Worker sans famille) et la reprise d’une ancienne installation (`tests/legacy_test.php`), contrôle la vérification du site publié (`tests/deploy_check.php`), puis vérifie que le site ne sert que les pages et les sons de `public/` (`tests/assets_test.php`). Il tourne dans un projet Docker distinct : les données de `scripts/dev.sh` ne sont pas touchées, et aucun WhatsApp ne part. Il utilise le port 8766, modifiable avec `MESSAGER_TEST_PORT`.
 
 Le workflow GitHub Actions `Tests` lance ce script sur chaque pull request et chaque push sur `main`. Pour bloquer un merge tant qu’il n’est pas vert, exigez le check `api` du workflow `Tests` dans la protection de la branche `main` ; dans tous les cas, le déploiement relance ces tests et ne part pas en production s’ils échouent.
 

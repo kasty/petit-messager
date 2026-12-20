@@ -50,10 +50,30 @@ function latest(): ?array
     return request('GET')[1]['message'] ?? null;
 }
 
-// Attendre que l'API réponde.
-for ($try = 0; $try < 30 && request('GET')[0] !== 200; $try++) {
+// Attendre que le site réponde, sans appeler l'API : le premier appel déclenche la reprise de la famille.
+$siteUrl = preg_replace('#/api/.*$#', '/', $apiUrl);
+for ($try = 0; $try < 30 && @file_get_contents($siteUrl) === false; $try++) {
     sleep(1);
 }
+
+// Reprise simultanée : l'iPad et un téléphone peuvent appeler l'API au même instant après le déploiement.
+$multi = curl_multi_init();
+$handles = [];
+for ($i = 0; $i < 5; $i++) {
+    $handle = curl_init($apiUrl . '?config');
+    curl_setopt_array($handle, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['X-Family-Code: test'], CURLOPT_TIMEOUT => 10]);
+    curl_multi_add_handle($multi, $handle);
+    $handles[] = $handle;
+}
+do {
+    curl_multi_exec($multi, $running);
+    curl_multi_select($multi);
+} while ($running > 0);
+$statuses = array_map(fn($handle) => curl_getinfo($handle, CURLINFO_HTTP_CODE), $handles);
+check('reprise simultanée : 5 réponses 200 (' . implode(', ', $statuses) . ')', $statuses === array_fill(0, 5, 200));
+[$status, $json] = request('GET', '?config');
+check('reprise simultanée : 2 personnes, sans doublon', $status === 200 && array_column($json['family']['senders'] ?? [], 'key') === ['papa', 'mamie']);
+check('reprise simultanée : 2 messages rapides', count($json['family']['quick_messages'] ?? []) === 2);
 if (request('GET')[0] !== 200) {
     fwrite(STDERR, "API injoignable à $apiUrl\n");
     exit(1);

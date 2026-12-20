@@ -3,41 +3,14 @@
 // conversions (trim, empty). Les pages et les sons sont des static assets (public/), servis
 // sans passer par ce code (voir wrangler.jsonc).
 
-const SOUNDS = ['doux', 'carillon', 'pop', 'urgent', 'aucun'];
-// Thèmes de couleur des expéditrices, définis dans le CSS des pages (classes theme-*).
-const THEMES = ['prune', 'menthe', 'corail', 'ciel'];
+import {
+  SOUNDS, toText, normalizeBody, isObject, parseJson, loadOrImportFamily, checkFamilyCode,
+} from './family.js';
+import { respond, query } from './http.js';
+import { handleAdmin } from './admin.js';
+
 const REPLIES = ['compris', 'oui', 'non', 'ok'];
 const KEPT_MESSAGES = 30;
-
-const API_HEADERS = {
-  'Content-Type': 'application/json; charset=utf-8',
-  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-  Pragma: 'no-cache',
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'same-origin',
-  'X-Frame-Options': 'DENY',
-};
-
-function respond(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { ...API_HEADERS, ...extraHeaders } });
-}
-
-// Conversion d'une valeur JSON en chaîne, comme le (string) de PHP pour les scalaires.
-// Un tableau ou un objet donne '' : la validation le refuse au lieu d'enregistrer « Array ».
-function toText(value) {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return String(value);
-  if (value === true) return '1';
-  return '';
-}
-
-// trim() de PHP : seuls ces caractères, pas les espaces Unicode que retire String.prototype.trim.
-const PHP_TRIM = /^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g;
-
-// 220 caractères comptés en points de code, comme mb_substr : slice() compterait un emoji pour deux.
-function normalizeBody(value) {
-  return Array.from(toText(value).replace(PHP_TRIM, '')).slice(0, 220).join('');
-}
 
 // empty() de PHP, pour le champ flash.
 function isEmpty(value) {
@@ -53,91 +26,14 @@ function positiveId(value) {
   return Number.isSafeInteger(id) && id >= 1 ? id : null;
 }
 
-function isObject(value) {
-  return typeof value === 'object' && value !== null;
-}
-
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-// Comparaison à temps constant du code famille, comme hash_equals. Les empreintes SHA-256 ont
-// une taille fixe, exigée par timingSafeEqual : la longueur du code ne fuit pas non plus.
-async function sameSecret(expected, provided) {
-  const encoder = new TextEncoder();
-  const [a, b] = await Promise.all([
-    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
-    crypto.subtle.digest('SHA-256', encoder.encode(provided)),
-  ]);
-  return crypto.subtle.timingSafeEqual(a, b);
-}
-
-// Expéditrices de la famille, chacune { label, theme } sous sa clé.
-// Objet vide si une seule entrée est invalide : une faute de frappe se voit tout de suite (503)
-// au lieu de faire disparaître une expéditrice. Un thème inconnu se rabat sur « prune ».
-function validSenders(senders) {
-  const valid = {};
-  for (const [key, sender] of Object.entries(senders)) {
-    // Lettre initiale : une clé numérique serait réordonnée par JavaScript et confondue avec un index.
-    const label = isObject(sender) ? toText(sender.label).replace(PHP_TRIM, '') : '';
-    if (!/^[a-z][a-z0-9_-]{0,31}$/.test(key) || label === '') {
-      return {};
-    }
-    const theme = isObject(sender) ? toText(sender.theme) : '';
-    valid[key] = { label, theme: THEMES.includes(theme) ? theme : 'prune' };
-  }
-  return valid;
-}
-
-// Heure « HH:MM » en minutes depuis minuit ; null si le format est incorrect.
-function minutesOfDay(value) {
-  const match = typeof value === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value) : null;
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
-}
-
-// Famille lue dans le secret FAMILY (JSON), normalisée ; null si elle est inutilisable.
-function familyConfig(json) {
-  const family = parseJson(json || '');
-  if (!isObject(family) || !isObject(family.senders)) {
-    return null;
-  }
-  const child = toText(family.child).replace(PHP_TRIM, '');
-  const senders = validSenders(family.senders);
-  // Sans horaires déclarés, l'iPad dort de 21 h à 9 h ; des horaires mal écrits sont une erreur.
-  const night = isObject(family.night) ? family.night : { start: '21:00', end: '09:00' };
-  const nightStart = minutesOfDay(night.start);
-  const nightEnd = minutesOfDay(night.end);
-  if (child === '' || Object.keys(senders).length === 0 || nightStart === null || nightEnd === null) {
-    return null;
-  }
-
-  const items = Array.isArray(family.quick_messages) ? family.quick_messages
-    : isObject(family.quick_messages) ? Object.values(family.quick_messages) : [];
-  const quickMessages = [];
-  for (const item of items) {
-    const body = normalizeBody(isObject(item) ? item.body : item);
-    const sound = isObject(item) ? toText(item.sound) : '';
-    if (body !== '') {
-      quickMessages.push({ body, sound: SOUNDS.includes(sound) ? sound : 'carillon' });
-    }
-  }
-
-  return { child, senders, quick_messages: quickMessages, night: { start: nightStart, end: nightEnd } };
-}
-
 // Envoie le message de l'enfant par WhatsApp (CallMeBot) au téléphone de sa destinataire, déclaré
-// dans le secret WHATSAPP. Chaque téléphone a sa propre clé CallMeBot, qui n'autorise l'envoi que
+// dans le backoffice. Chaque téléphone a sa propre clé CallMeBot, qui n'autorise l'envoi que
 // vers son propre numéro. CallMeBot ne documente pas sa réponse : un 2xx n'est pas une preuve de
 // remise, un autre statut est journalisé. Le message reste lisible sur la page d'envoi.
-async function notifyPhone(env, origin, child, recipient, body) {
-  const whatsapp = parseJson(env.WHATSAPP || '{}');
-  const target = isObject(whatsapp) && isObject(whatsapp[recipient]) ? whatsapp[recipient] : {};
-  const phone = toText(target.phone).trim();
-  const apiKey = toText(target.apikey).trim();
+async function notifyPhone(origin, child, sender, body) {
+  const recipient = sender.key;
+  const phone = toText(sender.whatsapp_phone).trim();
+  const apiKey = toText(sender.whatsapp_apikey).trim();
   if (phone === '' || apiKey === '') {
     return;
   }
@@ -156,38 +52,36 @@ async function notifyPhone(env, origin, child, recipient, body) {
   }
 }
 
-// Exécute une requête D1 ; une erreur est journalisée et devient une réponse 500 au message donné.
-async function query(label, errorMessage, run) {
-  try {
-    return { value: await run() };
-  } catch (error) {
-    console.error('Messager ' + label + ': ' + error.message);
-    return { error: respond({ error: errorMessage }, 500) };
-  }
-}
-
 async function handleApi(request, env, ctx) {
-  if (!env.FAMILY_CODE || !env.DB) {
+  if (!env.DB) {
     return respond({ error: 'Configuration incorrecte.' }, 503);
   }
-  const family = familyConfig(env.FAMILY);
+  const db = env.DB;
+  // Sans famille en base, les anciens secrets FAMILY, WHATSAPP et FAMILY_CODE sont repris une fois.
+  const loaded = await query('family read', 'Impossible de lire la famille.', () => loadOrImportFamily(db, env));
+  if (loaded.error) return loaded.error;
+  const family = loaded.value;
   if (family === null) {
-    return respond({ error: 'Configuration de la famille incorrecte.' }, 503);
+    return respond({ error: 'Famille pas encore configurée : rendez-vous sur /admin/.' }, 503);
   }
-  const senderKeys = Object.keys(family.senders);
+  if (family.code === null) {
+    return respond({ error: 'Code famille pas encore choisi : rendez-vous sur /admin/.' }, 503);
+  }
+  // Une personne archivée disparaît des pages et ne peut plus écrire ; ses messages restent en base.
+  const activeSenders = family.senders.filter((sender) => !sender.archived);
+  const senderKeys = activeSenders.map((sender) => sender.key);
 
   const providedCode = request.headers.get('X-Family-Code') || '';
-  if (providedCode === '' || !(await sameSecret(env.FAMILY_CODE, providedCode))) {
+  if (!(await checkFamilyCode(family, providedCode))) {
     return respond({ error: 'Code famille incorrect.' }, 401);
   }
 
   const params = new URL(request.url).searchParams;
-  const db = env.DB;
 
   if (request.method === 'GET') {
     // Famille vue par les pages : champs listés un à un, jamais les secrets (code, WhatsApp).
     if (params.has('config')) {
-      const senders = senderKeys.map((key) => ({ key, label: family.senders[key].label, theme: family.senders[key].theme }));
+      const senders = activeSenders.map((sender) => ({ key: sender.key, label: sender.label, theme: sender.theme }));
       return respond({ family: { child: family.child, senders, quick_messages: family.quick_messages, night: family.night } });
     }
 
@@ -262,7 +156,7 @@ async function handleApi(request, env, ctx) {
     ]));
     if (result.error) return result.error;
     // L'iPad n'attend pas WhatsApp : l'appel à CallMeBot continue après la réponse.
-    ctx.waitUntil(notifyPhone(env, new URL(request.url).origin, family.child, recipient, body));
+    ctx.waitUntil(notifyPhone(new URL(request.url).origin, family.child, activeSenders.find((sender) => sender.key === recipient), body));
     return respond({ ok: true, id: result.value[0].meta.last_row_id, created_at: now }, 201);
   }
 
@@ -323,6 +217,9 @@ export default {
     // Seul /api/* atteint ce code (run_worker_first) ; le reste est servi par les static assets.
     if (new URL(request.url).pathname === '/api/messages.php') {
       return handleApi(request, env, ctx);
+    }
+    if (new URL(request.url).pathname === '/api/admin') {
+      return handleAdmin(request, env);
     }
     return respond({ error: 'Introuvable.' }, 404);
   },

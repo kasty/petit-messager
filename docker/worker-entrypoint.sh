@@ -3,7 +3,8 @@
 set -e
 
 env_file=/tmp/worker.env
-cp /app/docker/worker.env "$env_file"
+# WORKER_ENV_FILE : autre jeu de secrets (installation neuve des tests, docker-compose.yml).
+cp "${WORKER_ENV_FILE:-/app/docker/worker.env}" "$env_file"
 # Téléphone WhatsApp facultatif : il reçoit les messages adressés à Papa comme à Mamie.
 if [ -n "$WHATSAPP_PHONE" ] && [ -n "$WHATSAPP_APIKEY" ]; then
   target=$(printf '{"phone":"%s","apikey":"%s"}' "$WHATSAPP_PHONE" "$WHATSAPP_APIKEY")

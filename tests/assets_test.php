@@ -37,19 +37,19 @@ function check(string $label, bool $condition): void
 }
 
 // Pages et sons servis, pages jamais mises en cache.
-foreach (['/', '/envoyer/', '/ipad/', '/sounds/carillon.wav', '/notification.wav'] as $path) {
+foreach (['/', '/envoyer/', '/ipad/', '/admin/', '/sounds/carillon.wav', '/notification.wav'] as $path) {
     [$status, $headers] = fetchHeaders($path);
     check("$path servi", $status === 200);
     check("$path avec les en-têtes de sécurité", ($headers['x-frame-options'] ?? '') === 'DENY' && ($headers['x-content-type-options'] ?? '') === 'nosniff');
 }
-foreach (['/', '/envoyer/', '/ipad/'] as $path) {
+foreach (['/', '/envoyer/', '/ipad/', '/admin/'] as $path) {
     check("$path jamais mis en cache", strpos(fetchHeaders($path)[1]['cache-control'] ?? '', 'no-store') !== false);
 }
 
 // Tout le reste du dépôt est invisible, en particulier ce qui décrit la configuration.
 $hidden = [
     '/wrangler.jsonc', '/package.json', '/src/worker.js', '/d1/migrations/0001_initial.sql',
-    '/docker/worker.env', '/family.example.json', '/README.md', '/CLAUDE.md', '/public/index.html',
+    '/docker/worker.env', '/docker/worker-blank.env', '/README.md', '/CLAUDE.md', '/public/index.html',
     '/api/messages.php.bak', '/tests/api_test.php', '/scripts/test.sh', '/_headers',
     '/.git/config', '/.github/workflows/deploy.yml', '/.wrangler/',
 ];

@@ -1,8 +1,7 @@
 // Worker Cloudflare : API (src/worker.js) + pages et sons en static assets (public/) + base D1.
-// Secrets, posés avec « wrangler secret put » et jamais écrits ici :
-//   FAMILY_CODE  le code famille demandé par les pages ;
-//   FAMILY       la famille en JSON, sur le modèle de family.example.json ;
-//   WHATSAPP     facultatif, en JSON : { "<clé expéditrice>": { "phone": "+33…", "apikey": "…" } }.
+// Secret, posé avec « wrangler secret put » et jamais écrit ici :
+//   ADMIN_CODE   le code de la page d'administration (/admin/), où se règlent la famille et le code famille.
+// Les anciens secrets FAMILY, WHATSAPP et FAMILY_CODE sont repris une fois en base, puis ignorés (README).
 // L'identifiant de la base D1 (database_id) n'est pas versionné : le déploiement l'ajoute depuis
 // la variable GitHub D1_DATABASE_ID. wrangler dev n'en a pas besoin.
 {

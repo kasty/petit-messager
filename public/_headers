@@ -14,3 +14,5 @@
   Cache-Control: no-store, no-cache, must-revalidate, max-age=0
 /ipad/*
   Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+/admin/*
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
