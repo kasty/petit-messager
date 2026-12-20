@@ -115,24 +115,17 @@ jobs:
           echo "url=$site_url" >> "$GITHUB_OUTPUT"
           echo "Deployed to $site_url" >> "$GITHUB_STEP_SUMMARY"
 
-      # 401 without a family code proves the secrets are set and the family is valid (503 otherwise).
-      # A new version takes a few seconds to reach every location.
+      # The API and the admin API must refuse a request without code (401). A family not yet set up in
+      # /admin/, or a missing ADMIN_CODE secret, is a warning: a fresh install starts that way.
+      # The first request also imports the legacy FAMILY, WHATSAPP and FAMILY_CODE secrets, if any.
+      # A new version takes a few seconds to reach every location: both checks retry.
       - name: Verify the deployed site
         shell: bash
         env:
           SITE_URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          status=0
-          for _ in $(seq 1 12); do
-            status=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/api/messages.php")
-            [[ "$status" == 401 ]] && break
-            sleep 5
-          done
-          if [[ "$status" != 401 ]]; then
-            echo "The API answers $status instead of 401: check the FAMILY_CODE and FAMILY secrets (see README)." >&2
-            exit 1
-          fi
+          php tests/deploy_check.php
           # Pages and sounds may also lag a few seconds behind the API: retry before failing.
           for attempt in $(seq 1 6); do
             php tests/assets_test.php && exit 0

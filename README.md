@@ -30,7 +30,7 @@ La famille elle-même (prénom de l’enfant, personnes qui lui écrivent, messa
 
 ### Automatiquement, avec GitHub Actions
 
-Le workflow `.github/workflows/deploy.yml` s’exécute à chaque push sur `main`. Il relance les tests et s’arrête s’ils échouent, applique les nouvelles migrations de `d1/migrations/` à la base, publie le Worker, puis vérifie le site publié : l’API doit refuser une requête sans code famille, et seuls les fichiers de `public/` doivent être accessibles.
+Le workflow `.github/workflows/deploy.yml` s’exécute à chaque push sur `main`. Il relance les tests et s’arrête s’ils échouent, applique les nouvelles migrations de `d1/migrations/` à la base, publie le Worker, puis vérifie le site publié : l’API et la page d’administration doivent refuser une requête sans code, et seuls les fichiers de `public/` doivent être accessibles. Au premier déploiement, une famille pas encore enregistrée dans `/admin/` ou un secret `ADMIN_CODE` manquant donnent un simple avertissement dans le résumé du workflow.
 
 1. Sur [dash.cloudflare.com](https://dash.cloudflare.com/profile/api-tokens), créez un jeton API à partir du modèle **Modifier Cloudflare Workers**, en vérifiant qu’il donne aussi **D1 : Modifier**, limité à votre compte.
 2. Dans le dépôt GitHub, créez un environnement nommé `production`, limitez-le à la branche `main` (**Deployment branches**), puis ajoutez-y :
@@ -71,7 +71,7 @@ Ouvrez `…/admin/` (lien **Administration** en bas de l’accueil) et entrez le
 - **Nuit** : les heures entre lesquelles l’iPad peut se mettre en veille ;
 - **Code famille** : le code que tous les appareils demandent (12 caractères au moins, par exemple quatre ou cinq mots). Le changer oblige chaque appareil à saisir le nouveau.
 
-Une modification s’applique dès l’enregistrement, sans redéploiement. Un champ incorrect est signalé sous le champ, et rien n’est enregistré tant qu’il reste une erreur.
+Une modification s’applique dès l’enregistrement, sans redéploiement. L’iPad, lui, ne relit la famille qu’à l’ouverture de sa page : après avoir ajouté, renommé ou archivé une personne, ou changé les horaires de nuit, fermez puis rouvrez la page de l’iPad (ou balayez l’app vers le haut si elle est sur l’écran d’accueil). Un champ incorrect est signalé sous le champ, et rien n’est enregistré tant qu’il reste une erreur.
 
 ### Les appareils
 
@@ -141,7 +141,7 @@ Pour tester l’envoi WhatsApp, passez votre numéro et votre clé CallMeBot : `
 scripts/test.sh
 ```
 
-Le script appelle l’API (`tests/api_test.php`) et l’API d’administration (`tests/admin_test.php`) sur une base neuve, rejoue une installation neuve configurée depuis l’administration (`tests/setup_test.php`, sur un second Worker sans famille), puis vérifie que le site ne sert que les pages et les sons de `public/` (`tests/assets_test.php`). Il tourne dans un projet Docker distinct : les données de `scripts/dev.sh` ne sont pas touchées, et aucun WhatsApp ne part. Il utilise le port 8766, modifiable avec `MESSAGER_TEST_PORT`.
+Le script appelle l’API (`tests/api_test.php`) et l’API d’administration (`tests/admin_test.php`) sur une base neuve, rejoue une installation neuve configurée depuis l’administration (`tests/setup_test.php`, sur un second Worker sans famille) et la reprise d’une ancienne installation (`tests/legacy_test.php`), contrôle la vérification du site publié (`tests/deploy_check.php`), puis vérifie que le site ne sert que les pages et les sons de `public/` (`tests/assets_test.php`). Il tourne dans un projet Docker distinct : les données de `scripts/dev.sh` ne sont pas touchées, et aucun WhatsApp ne part. Il utilise le port 8766, modifiable avec `MESSAGER_TEST_PORT`.
 
 Le workflow GitHub Actions `Tests` lance ce script sur chaque pull request et chaque push sur `main`. Pour bloquer un merge tant qu’il n’est pas vert, exigez le check `api` du workflow `Tests` dans la protection de la branche `main` ; dans tous les cas, le déploiement relance ces tests et ne part pas en production s’ils échouent.
 

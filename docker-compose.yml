@@ -61,9 +61,11 @@ services:
     volumes:
       - .:/app:ro
     command: >-
-      sh -c 'php -l tests/api_test.php && php -l tests/admin_test.php && php -l tests/setup_test.php && php -l tests/legacy_test.php && php -l tests/assets_test.php
+      sh -c 'php -l tests/api_test.php && php -l tests/admin_test.php && php -l tests/setup_test.php && php -l tests/legacy_test.php && php -l tests/deploy_check.php && php -l tests/assets_test.php
       && API_URL=http://worker:8787/api/messages.php php tests/api_test.php
       && php tests/admin_test.php
+      && SITE_URL=http://worker:8787 php tests/deploy_check.php
+      && SITE_URL=http://worker-blank:8787 php tests/deploy_check.php
       && php tests/setup_test.php
       && php tests/legacy_test.php
       && SITE_URL=http://worker:8787 php tests/assets_test.php'
